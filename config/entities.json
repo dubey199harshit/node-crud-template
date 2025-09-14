@@ -1,0 +1,78 @@
+﻿{
+    "databases": {
+        "main": {
+            "host": "DB_HOST_MAIN",
+            "port": "DB_PORT_MAIN",
+            "name": "DB_NAME_MAIN",
+            "user": "DB_USER_MAIN",
+            "password": "DB_PASSWORD_MAIN"
+        }
+    },
+    "entities": {
+        "users": {
+            "table": "users",
+            "database": "main",
+            "fields": {
+                "id": {
+                    "type": "SERIAL",
+                    "primaryKey": true
+                },
+                "name": {
+                    "type": "VARCHAR(100)",
+                    "nullable": false
+                },
+                "email": {
+                    "type": "VARCHAR(255)",
+                    "nullable": false,
+                    "unique": true
+                },
+                "password": {
+                    "type": "VARCHAR(255)",
+                    "nullable": false
+                },
+                "created_at": {
+                    "type": "TIMESTAMP",
+                    "default": "CURRENT_TIMESTAMP"
+                }
+            }
+        },
+        "orders": {
+            "table": "orders",
+            "database": "main",
+            "fields": {
+                "id": {
+                    "type": "SERIAL",
+                    "primaryKey": true
+                },
+                "user_id": {
+                    "type": "INTEGER",
+                    "nullable": false,
+                    "references": "users(id)"
+                },
+                "product_id": {
+                    "type": "INTEGER",
+                    "nullable": false
+                },
+                "quantity": {
+                    "type": "INTEGER",
+                    "nullable": false,
+                    "default": 1
+                },
+                "total_price": {
+                    "type": "DECIMAL(10,2)",
+                    "nullable": false
+                },
+                "order_date": {
+                    "type": "TIMESTAMP",
+                    "default": "CURRENT_TIMESTAMP"
+                }
+            }
+        }
+    },
+    "authentication": {
+        "enabled": true,
+        "secret": "AUTH_JWT_SECRET",
+        "tokenExpiry": "24h",
+        "excludePaths": ["/api/auth/login", "/api/auth/register", "/health"]
+    }
+}
