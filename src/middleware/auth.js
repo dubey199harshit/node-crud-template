@@ -1,8 +1,8 @@
 const jwt = require('jsonwebtoken');
-const { ENTITY_CONFIGS } = require('../constants/crudConfig');
+const { AUTH_CONFIGS } = require('../constants/crudConfig');
 
 function authenticateToken(req, res, next) {
-  const authConfig = ENTITY_CONFIGS.authentication;
+  const authConfig = AUTH_CONFIGS;
   
   // Skip authentication for excluded paths
   if (authConfig?.excludePaths?.includes(req.path)) {

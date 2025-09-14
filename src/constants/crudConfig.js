@@ -37,6 +37,7 @@ module.exports = {
   DATABASE_CONFIGS: configData.databases,
   // CRUD entity definitions
   ENTITY_CONFIGS: configData.entities,
+  AUTH_CONFIGS:configData.authentication,
   // Default CRUD operations
   DEFAULT_OPERATIONS: ['create', 'read', 'update', 'delete', 'search'],
 
