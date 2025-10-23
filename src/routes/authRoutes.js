@@ -2,7 +2,7 @@ const express = require('express');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcrypt');
 const databaseManager = require('../config/database');
-const { ENTITY_CONFIGS } = require('../constants/crudConfig');
+const { ENTITY_CONFIGS, AUTH_CONFIGS } = require('../constants/crudConfig');
 
 const router = express.Router();
 
@@ -59,7 +59,7 @@ router.post('/login', async (req, res) => {
     }
     
     // Generate token
-    const authConfig = ENTITY_CONFIGS.authentication;
+    const authConfig = AUTH_CONFIGS;
     const token = jwt.sign(
       { userId: user.id, email: user.email },
       process.env[authConfig.secret],

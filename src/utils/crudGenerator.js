@@ -75,7 +75,7 @@ class CRUDGenerator {
     const values = [];
     
     Object.keys(validFilters).forEach((field, index) => {
-      whereConditions.push(`${field} = $${index + 1}`);
+      whereConditions.push(`${field} like '%'||$${index + 1}||'%'`);
       values.push(validFilters[field]);
     });
 
