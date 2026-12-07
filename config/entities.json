@@ -1,4 +1,4 @@
-﻿{
+{
     "databases": {
         "main": {
             "host": "DB_HOST_MAIN",
@@ -28,13 +28,22 @@
                 },
                 "password": {
                     "type": "VARCHAR(255)",
-                    "nullable": false
+                    "nullable": false,
+                    "hidden": true,
+                    "hash": true
                 },
                 "created_at": {
                     "type": "TIMESTAMP",
                     "default": "CURRENT_TIMESTAMP"
                 }
-            }
+            },
+            "operations": [
+                "read",
+                "search",
+                "update",
+                "delete"
+            ],
+            "ownerField": "id"
         },
         "orders": {
             "table": "orders",
@@ -66,13 +75,18 @@
                     "type": "TIMESTAMP",
                     "default": "CURRENT_TIMESTAMP"
                 }
-            }
+            },
+            "ownerField": "user_id"
         }
     },
     "authentication": {
         "enabled": true,
         "secret": "AUTH_JWT_SECRET",
         "tokenExpiry": "24h",
-        "excludePaths": ["/api/auth/login", "/api/auth/register", "/health"]
+        "excludePaths": [
+            "/api/auth/login",
+            "/api/auth/register",
+            "/health"
+        ]
     }
 }

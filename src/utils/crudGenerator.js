@@ -1,5 +1,6 @@
 const databaseManager = require('../config/database');
 const _ = require('lodash');
+const bcrypt = require('bcrypt');
 
 class CRUDGenerator {
   constructor(entityConfig) {
@@ -7,83 +8,149 @@ class CRUDGenerator {
     this.table = entityConfig.table;
     this.database = entityConfig.database;
     this.fields = Object.keys(entityConfig.fields);
-    this.primaryKey = Object.keys(entityConfig.fields).find(field => 
+    this.primaryKey = this.fields.find(field =>
       entityConfig.fields[field].primaryKey
     ) || 'id';
+
+    // Fields flagged "hidden" are never returned; "hash" fields are bcrypt-hashed on write
+    this.hiddenFields = this.fields.filter(f => entityConfig.fields[f].hidden);
+    this.hashFields = this.fields.filter(f => entityConfig.fields[f].hash);
+    this.columns = this.fields.filter(f => !this.hiddenFields.includes(f)).join(', ');
+
+    // Optional row-level ownership: rows are limited to scope.value on this column
+    this.ownerField = entityConfig.ownerField || null;
+  }
+
+  // Hash configured fields in a payload (returns a copy)
+  async _prepare(data) {
+    const payload = { ...data };
+    for (const field of this.hashFields) {
+      if (payload[field] === undefined || payload[field] === null) continue;
+      if (typeof payload[field] !== 'string' || payload[field] === '') {
+        throw new Error(`Field '${field}' must be a non-empty string`);
+      }
+      payload[field] = await bcrypt.hash(payload[field], 10);
+    }
+    return payload;
+  }
+
+  // Append the ownership condition (if any) to conditions/values
+  _applyScope(scope, conditions, values) {
+    if (this.ownerField && scope) {
+      values.push(scope.value);
+      conditions.push(`${this.ownerField} = $${values.length}`);
+    }
   }
 
   // Generate CREATE operation
-  async create(data) {
+  async create(data, scope) {
+    const payload = await this._prepare(data);
+    if (this.ownerField && scope) {
+      payload[this.ownerField] = scope.value; // owner is always the caller
+    }
+
+    // Only send provided fields so database DEFAULTs apply to the rest
     const fields = this.fields.filter(field => {
       const fieldConfig = this.entityConfig.fields[field];
-      return !fieldConfig.primaryKey || fieldConfig.type !== 'SERIAL';
+      const isAutoPk = fieldConfig.primaryKey && fieldConfig.type === 'SERIAL';
+      return !isAutoPk && payload[field] !== undefined;
     });
-    
-    const fieldNames = fields.join(', ');
-    const placeholders = fields.map((_, index) => `$${index + 1}`).join(', ');
-    
-    const values = fields.map(field => data[field]);
-    const query = `INSERT INTO ${this.table} (${fieldNames}) VALUES (${placeholders}) RETURNING *`;
-    
+
+    let query;
+    const values = fields.map(field => payload[field]);
+    if (fields.length === 0) {
+      query = `INSERT INTO ${this.table} DEFAULT VALUES RETURNING ${this.columns}`;
+    } else {
+      const placeholders = fields.map((_, index) => `$${index + 1}`).join(', ');
+      query = `INSERT INTO ${this.table} (${fields.join(', ')}) VALUES (${placeholders}) RETURNING ${this.columns}`;
+    }
+
     const result = await databaseManager.executeQuery(this.database, query, values);
     return result.rows[0];
   }
 
   // Generate READ operation (get by id)
-  async read(id) {
-    const query = `SELECT * FROM ${this.table} WHERE ${this.primaryKey} = $1`;
-    const result = await databaseManager.executeQuery(this.database, query, [id]);
+  async read(id, scope) {
+    const values = [id];
+    const conditions = [`${this.primaryKey} = $1`];
+    this._applyScope(scope, conditions, values);
+    const query = `SELECT ${this.columns} FROM ${this.table} WHERE ${conditions.join(' AND ')}`;
+    const result = await databaseManager.executeQuery(this.database, query, values);
     return result.rows[0];
   }
 
   // Generate READ ALL operation
-  async readAll(limit = 100, offset = 0) {
-    const query = `SELECT * FROM ${this.table} LIMIT $1 OFFSET $2`;
-    const result = await databaseManager.executeQuery(this.database, query, [limit, offset]);
+  async readAll(limit = 100, offset = 0, scope) {
+    const values = [];
+    const conditions = [];
+    this._applyScope(scope, conditions, values);
+    let query = `SELECT ${this.columns} FROM ${this.table}`;
+    if (conditions.length > 0) {
+      query += ` WHERE ${conditions.join(' AND ')}`;
+    }
+    query += ` LIMIT $${values.length + 1} OFFSET $${values.length + 2}`;
+    values.push(limit, offset);
+    const result = await databaseManager.executeQuery(this.database, query, values);
     return result.rows;
   }
 
   // Generate UPDATE operation
-  async update(id, data) {
-    const updateFields = Object.keys(data)
-      .filter(key => this.fields.includes(key) && key !== this.primaryKey);
-    
+  async update(id, data, scope) {
+    const payload = await this._prepare(data);
+    const updateFields = Object.keys(payload).filter(key =>
+      this.fields.includes(key) &&
+      key !== this.primaryKey &&
+      key !== this.ownerField // ownership can't be reassigned
+    );
+
     if (updateFields.length === 0) {
       throw new Error('No valid fields to update');
     }
 
     const setClause = updateFields.map((field, index) => `${field} = $${index + 2}`).join(', ');
-    const values = updateFields.map(field => data[field]);
-    values.unshift(id);
+    const values = [id, ...updateFields.map(field => payload[field])];
+    const conditions = [`${this.primaryKey} = $1`];
+    this._applyScope(scope, conditions, values);
 
-    const query = `UPDATE ${this.table} SET ${setClause} WHERE ${this.primaryKey} = $1 RETURNING *`;
+    const query = `UPDATE ${this.table} SET ${setClause} WHERE ${conditions.join(' AND ')} RETURNING ${this.columns}`;
     const result = await databaseManager.executeQuery(this.database, query, values);
     return result.rows[0];
   }
 
   // Generate DELETE operation
-  async delete(id) {
-    const query = `DELETE FROM ${this.table} WHERE ${this.primaryKey} = $1 RETURNING *`;
-    const result = await databaseManager.executeQuery(this.database, query, [id]);
+  async delete(id, scope) {
+    const values = [id];
+    const conditions = [`${this.primaryKey} = $1`];
+    this._applyScope(scope, conditions, values);
+    const query = `DELETE FROM ${this.table} WHERE ${conditions.join(' AND ')} RETURNING ${this.columns}`;
+    const result = await databaseManager.executeQuery(this.database, query, values);
     return result.rows[0];
   }
 
+  // Filters can only target visible, non-owner columns
+  _filterable(filters) {
+    return _.pick(filters, this.fields.filter(f =>
+      !this.hiddenFields.includes(f) && f !== this.ownerField
+    ));
+  }
+
   // Generate SEARCH operation
-  async search(filters = {}, limit = 100, offset = 0) {
-    const validFilters = _.pick(filters, this.fields);
+  async search(filters = {}, limit = 100, offset = 0, scope) {
+    const validFilters = this._filterable(filters);
     const whereConditions = [];
     const values = [];
-    
-    Object.keys(validFilters).forEach((field, index) => {
-      whereConditions.push(`${field} like '%'||$${index + 1}||'%'`);
-      values.push(validFilters[field]);
-    });
 
-    let query = `SELECT * FROM ${this.table}`;
+    Object.keys(validFilters).forEach(field => {
+      values.push(validFilters[field]);
+      whereConditions.push(`${field} like '%'||$${values.length}||'%'`);
+    });
+    this._applyScope(scope, whereConditions, values);
+
+    let query = `SELECT ${this.columns} FROM ${this.table}`;
     if (whereConditions.length > 0) {
       query += ` WHERE ${whereConditions.join(' AND ')}`;
     }
-    
+
     query += ` LIMIT $${values.length + 1} OFFSET $${values.length + 2}`;
     values.push(limit, offset);
 
@@ -92,15 +159,16 @@ class CRUDGenerator {
   }
 
   // Generate COUNT operation
-  async count(filters = {}) {
-    const validFilters = _.pick(filters, this.fields);
+  async count(filters = {}, scope) {
+    const validFilters = this._filterable(filters);
     const whereConditions = [];
     const values = [];
-    
-    Object.keys(validFilters).forEach((field, index) => {
-      whereConditions.push(`${field} = $${index + 1}`);
+
+    Object.keys(validFilters).forEach(field => {
       values.push(validFilters[field]);
+      whereConditions.push(`${field} = $${values.length}`);
     });
+    this._applyScope(scope, whereConditions, values);
 
     let query = `SELECT COUNT(*) FROM ${this.table}`;
     if (whereConditions.length > 0) {

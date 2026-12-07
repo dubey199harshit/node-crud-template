@@ -1,4 +1,4 @@
-﻿{
+{
     "name": "auto-crud-generator",
     "version": "1.0.0",
     "description": "Node.js project that automatically generates CRUD operations from JSON configuration",

@@ -258,3 +258,13 @@ Example:
     }
   }
 }
+## Field and entity options
+
+| Option | Level | Effect |
+|---|---|---|
+| `hidden: true` | field | Never returned by any endpoint and not filterable (e.g. `password`). |
+| `hash: true` | field | Value is bcrypt-hashed on create and update. |
+| `operations: [...]` | entity | Allowed operations (`create`, `read`, `update`, `delete`, `search`). Others return 405. Default: all. |
+| `ownerField: "col"` | entity | Row-level ownership. Rows are limited to the authenticated user's id (`userId` in the JWT). On create the column is set to the caller, and it can't be reassigned on update. Only applies when authentication is enabled. |
+
+Columns omitted on create fall back to their database `DEFAULT`.

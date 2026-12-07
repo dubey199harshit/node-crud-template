@@ -1,4 +1,5 @@
 const services = require('../services');
+const { ENTITY_CONFIGS } = require('../constants/crudConfig');
 
 class CRUDController {
   constructor(entityName) {
@@ -9,11 +10,18 @@ class CRUDController {
     }
   }
 
+  // Row-level scope: when the entity has an ownerField, limit rows to the caller
+  scope(req) {
+    const ownerField = ENTITY_CONFIGS[this.entityName].ownerField;
+    if (!ownerField || !req.user) return undefined;
+    return { value: req.user.userId };
+  }
+
   // Create operation
   async create(req, res) {
     try {
       const data = req.body;
-      const result = await this.service.create(data);
+      const result = await this.service.create(data, this.scope(req));
       res.status(201).json({
         success: true,
         data: result,
@@ -31,7 +39,7 @@ class CRUDController {
   async read(req, res) {
     try {
       const id = req.params.id;
-      const result = await this.service.read(id);
+      const result = await this.service.read(id, this.scope(req));
       if (!result) {
         return res.status(404).json({
           success: false,
@@ -55,14 +63,14 @@ class CRUDController {
     try {
       const limit = parseInt(req.query.limit) || 100;
       const offset = parseInt(req.query.offset) || 0;
-      const result = await this.service.readAll(limit, offset);
+      const result = await this.service.readAll(limit, offset, this.scope(req));
       res.json({
         success: true,
         data: result,
         pagination: {
           limit,
           offset,
-          total: await this.service.count()
+          total: await this.service.count({}, this.scope(req))
         }
       });
     } catch (error) {
@@ -78,7 +86,7 @@ class CRUDController {
     try {
       const id = req.params.id;
       const data = req.body;
-      const result = await this.service.update(id, data);
+      const result = await this.service.update(id, data, this.scope(req));
       if (!result) {
         return res.status(404).json({
           success: false,
@@ -102,7 +110,7 @@ class CRUDController {
   async delete(req, res) {
     try {
       const id = req.params.id;
-      const result = await this.service.delete(id);
+      const result = await this.service.delete(id, this.scope(req));
       if (!result) {
         return res.status(404).json({
           success: false,
@@ -134,14 +142,14 @@ class CRUDController {
       delete searchFilters.limit;
       delete searchFilters.offset;
 
-      const result = await this.service.search(searchFilters, limit, offset);
+      const result = await this.service.search(searchFilters, limit, offset, this.scope(req));
       res.json({
         success: true,
         data: result,
         pagination: {
           limit,
           offset,
-          total: await this.service.count(searchFilters)
+          total: await this.service.count(searchFilters, this.scope(req))
         }
       });
     } catch (error) {
